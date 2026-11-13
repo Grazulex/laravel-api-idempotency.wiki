@@ -212,6 +212,12 @@ aws dynamodb update-time-to-live \
 
 ---
 
+## Encrypted Response Bodies
+
+Every driver can store response bodies encrypted with `APP_KEY`: set `API_IDEMPOTENCY_ENCRYPT=true` (`storage.encrypt`). Encryption happens before the record reaches the driver, so it works the same for cache, Redis, database, DynamoDB and custom drivers. See [Configuration](Configuration#encrypting-stored-responses).
+
+---
+
 ## Choosing a Driver
 
 ### Use **cache** when:

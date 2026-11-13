@@ -147,6 +147,10 @@ return [
         // Examples: ['2xx'] never replays errors, ['2xx', 422] also replays
         // validation errors. null falls back to the default ('200-499').
         'store_statuses' => ['200-499'],
+
+        // Encrypt stored response bodies with the application key (APP_KEY),
+        // for every driver. See "Encrypting Stored Responses" below.
+        'encrypt' => env('API_IDEMPOTENCY_ENCRYPT', false),
     ],
 
     /*
@@ -281,6 +285,24 @@ Notes:
 
 ---
 
+## Encrypting Stored Responses
+
+Response bodies are stored in clear text by default. When they carry payment or personal data, enable encryption:
+
+```env
+API_IDEMPOTENCY_ENCRYPT=true
+```
+
+Bodies are then encrypted with Laravel's encrypter (`APP_KEY`) before they reach the cache, Redis, the database or DynamoDB, and decrypted when a request is replayed. Nothing changes for clients.
+
+- **Headers are not encrypted.** Drop sensitive ones with `storage.exclude_headers`.
+- **Switching it on or off is safe.** Records stored in clear text stay readable once encryption is enabled, and encrypted records stay readable after it is disabled (they still need `APP_KEY`).
+- **Key rotation.** Rotate `APP_KEY` with `APP_PREVIOUS_KEYS` so existing records can still be decrypted until they expire.
+- **Undecryptable bodies fail loudly.** A body that was tampered with or encrypted with a key that is gone throws `Illuminate\Contracts\Encryption\DecryptException`: the request is neither replayed nor executed a second time.
+- `response_size` (and the stats) keep the size of the plain body. Encrypted bodies are larger, which matters only for the database column, already a `longText`.
+
+---
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -295,6 +317,7 @@ Notes:
 | `API_IDEMPOTENCY_DYNAMODB_TABLE` | `idempotency_keys` | DynamoDB table |
 | `API_IDEMPOTENCY_LOGGING` | `true` | Enable logging |
 | `API_IDEMPOTENCY_LOG_CHANNEL` | `default` | Log channel |
+| `API_IDEMPOTENCY_ENCRYPT` | `false` | Encrypt stored response bodies |
 
 ---
 
