@@ -60,10 +60,10 @@ class PaymentClient
 {
     public function createPayment(array $data, ?string $idempotencyKey = null): Payment
     {
-        $key = $idempotencyKey ?? IdempotencyKey::generate('pay');
-
+        // Generates a "pay_" key when none is given and retries timeouts,
+        // conflicts and server errors up to 2 times with the same key
         $response = Http::withToken($this->token)
-            ->withHeaders(['Idempotency-Key' => $key])
+            ->withIdempotencyKey($idempotencyKey, retries: 2, prefix: 'pay')
             ->post("{$this->baseUrl}/api/payments", $data);
 
         if ($response->failed()) {
@@ -301,16 +301,9 @@ class ApiClient
         array $data,
         ?string $idempotencyKey = null
     ): mixed {
-        $headers = [
-            'Authorization' => "Bearer {$this->apiKey}",
-            'Content-Type' => 'application/json',
-        ];
-
-        if ($idempotencyKey) {
-            $headers['Idempotency-Key'] = $idempotencyKey;
-        }
-
-        $response = Http::withHeaders($headers)
+        $response = Http::withToken($this->apiKey)
+            ->acceptJson()
+            ->withIdempotencyKey($idempotencyKey, retries: 2)
             ->$method("{$this->baseUrl}/api{$path}", $data);
 
         if ($response->failed()) {

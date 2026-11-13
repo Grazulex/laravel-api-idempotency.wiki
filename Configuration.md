@@ -140,6 +140,13 @@ return [
             'Set-Cookie',
             'X-Request-Id',
         ],
+
+        // Response statuses stored for replay. Other responses are not stored
+        // and the key is released, so the client can retry with the same key.
+        // Entries: exact status (201), inclusive range ('200-299') or class ('4xx').
+        // Examples: ['2xx'] never replays errors, ['2xx', 422] also replays
+        // validation errors. null falls back to the default ('200-499').
+        'store_statuses' => ['200-499'],
     ],
 
     /*
@@ -231,6 +238,46 @@ return [
     ],
 ];
 ```
+
+---
+
+## Replayable Statuses
+
+`storage.store_statuses` decides which responses are stored and replayed for a key.
+
+- A response whose status matches the policy is stored. A later request with the same key gets the stored response back, with `X-Idempotent-Replayed: true`.
+- A response whose status does not match is returned as is but not stored. The key is released, so the client can retry with the same key and the request runs again.
+
+Each entry in the list can be:
+
+| Entry | Matches |
+|-------|---------|
+| `201` or `'201'` | That exact status |
+| `'200-299'` | Every status in the inclusive range |
+| `'4xx'` | Every status of the class (`1xx` to `5xx`, case insensitive) |
+
+A single entry can also be given without a list, for example `'store_statuses' => '2xx'`.
+
+```php
+// Default: successes and client errors are replayed, server errors are not
+'store_statuses' => ['200-499'],
+
+// Never replay errors: a failed request can always be retried with the same key
+'store_statuses' => ['2xx'],
+
+// Successes plus selected business errors
+'store_statuses' => ['2xx', 402, 409, 422],
+
+// Also replay a specific server error
+'store_statuses' => ['200-499', 503],
+```
+
+Notes:
+
+- If the key is missing (for example, in a config file published before this option existed) or set to `null`, the default policy `200-499` applies.
+- An empty list (`[]`) stores nothing, so no response is ever replayed.
+- Statuses must be between 100 and 599, and a range must start with its lowest status. An invalid entry throws an `InvalidArgumentException` before the request is run, so a misconfiguration never surfaces after side effects.
+- `Idempotency::skip()` still overrides the policy for a single request.
 
 ---
 

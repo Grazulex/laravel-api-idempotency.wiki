@@ -392,6 +392,70 @@ class PaymentController extends Controller
 
 ---
 
+## Idempotent HTTP Client
+
+The package registers a `withIdempotencyKey()` macro on Laravel's HTTP client. It adds the idempotency key header to an outgoing request and can retry the request with the **same key**, so a request that timed out can be replayed without creating a duplicate on the remote API.
+
+```php
+use Illuminate\Support\Facades\Http;
+
+// Auto-generated key (idem_01J...)
+Http::withIdempotencyKey()->post($url, $data);
+
+// Explicit key
+Http::withIdempotencyKey('pay_order_456')->post($url, $data);
+
+// Auto-generated key with a custom prefix (pay_01J...)
+Http::withIdempotencyKey(prefix: 'pay')->post($url, $data);
+
+// Chained after other pending request methods
+Http::withToken($token)
+    ->withIdempotencyKey($key)
+    ->post($url, $data);
+```
+
+### Signature
+
+```php
+withIdempotencyKey(
+    ?string $key = null,          // null: generated with IdempotencyKey::generate($prefix)
+    int $retries = 0,             // extra attempts after the first one (0 = no retry)
+    int $sleepMilliseconds = 100, // delay between attempts
+    ?string $prefix = null,       // prefix for generated keys (default "idem")
+): PendingRequest
+```
+
+The header name comes from the `api-idempotency.header` configuration option (`Idempotency-Key` by default).
+
+### Retries
+
+```php
+// Up to 3 attempts in total, 200 ms apart, all with the same key
+$response = Http::withIdempotencyKey('pay_order_456', retries: 2, sleepMilliseconds: 200)
+    ->post($url, $data);
+```
+
+The key is resolved once, so every attempt sends the same value. An attempt is retried only when it failed with:
+
+- a connection error (timeout, DNS failure, refused connection)
+- `409 Conflict` (the original request is still being processed)
+- `425 Too Early` or `429 Too Many Requests`
+- any `5xx` server error
+
+Other client errors (such as `400` or `422 Payload Mismatch`) are returned immediately. When all attempts fail, the last response is returned (no `RequestException` is thrown), so you can inspect it with `$response->failed()` or call `$response->throw()`. A connection error on the last attempt still throws `ConnectionException`.
+
+To use the retry rules with your own `retry()` call, pass `IdempotentRequest::shouldRetry(...)` as the `when` callback:
+
+```php
+use Grazulex\ApiIdempotency\Http\Client\IdempotentRequest;
+
+Http::withIdempotencyKey($key)
+    ->retry([100, 500, 2000], when: IdempotentRequest::shouldRetry(...))
+    ->post($url, $data);
+```
+
+---
+
 ## Next Steps
 
 - [Examples](Examples) - Real-world examples
